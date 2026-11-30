@@ -31,4 +31,4 @@ export async function handle(request,env,upstream=fetch){
   return json(result);
  }catch{return json({error:'Scan unavailable'},502);}
 }
-export default {fetch:handle};
+export default {fetch(request,env){return handle(request,env);}};
