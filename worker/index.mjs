@@ -1,0 +1,34 @@
+import {scanRewards} from '../docs/scanner.mjs';
+const json=(data,status=200,extra={})=>new Response(JSON.stringify(data),{status,headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff',...extra}});
+const validBlock=x=>typeof x==='string'&&/^(0|[1-9][0-9]{0,15})$/.test(x);
+async function authorized(request,secret){
+ const value=request.headers.get('Authorization')??'';
+ if(typeof secret!=='string'||secret.length<32||secret.length>256||value.length>263||!value.startsWith('Bearer '))return false;
+ const encoder=new TextEncoder();
+ const [a,b]=await Promise.all([crypto.subtle.digest('SHA-256',encoder.encode(value.slice(7))),crypto.subtle.digest('SHA-256',encoder.encode(secret))]);
+ const x=new Uint8Array(a),y=new Uint8Array(b);let diff=0;for(let i=0;i<x.length;i++)diff|=x[i]^y[i];return diff===0;
+}
+export async function handle(request,env,upstream=fetch){
+ const url=new URL(request.url);
+ if(!url.pathname.startsWith('/api/'))return env.ASSETS.fetch(request);
+ if(url.pathname==='/api/health'&&request.method==='GET')return json({ok:true,chain:8453,scanAccess:'operator-only'});
+ if(url.pathname!=='/api/scan')return json({error:'Not found'},404);
+ if(request.method!=='POST')return json({error:'Method not allowed'},405,{Allow:'POST'});
+ const origin=request.headers.get('Origin');
+ if(origin&&origin!==url.origin)return json({error:'Origin denied'},403);
+ if(!env.ALCHEMY_API_KEY||!env.SCAN_OPERATOR_TOKEN||!env.SCAN_LIMITER)return json({error:'Scanner not configured'},503);
+ if(!await authorized(request,env.SCAN_OPERATOR_TOKEN))return json({error:'Unauthorized'},401);
+ const start=url.searchParams.get('start'),end=url.searchParams.get('end');
+ if([...url.searchParams.keys()].length!==2||!validBlock(start)||!validBlock(end)||BigInt(end)<BigInt(start)||BigInt(end)-BigInt(start)>=10n)return json({error:'Choose 1 to 10 inclusive blocks'},400);
+ try{
+  const limit=await env.SCAN_LIMITER.limit({key:'operator-scan'});
+  if(!limit.success)return json({error:'Scan rate limit reached'},429,{'Retry-After':'60'});
+  let calls=0;
+  const result=await scanRewards({start,end,batchSize:10,fetcher:async(_,options)=>{
+   if(++calls>12)throw Error('Upstream request budget reached');
+   try{return await upstream('https://base-mainnet.g.alchemy.com/v2/'+encodeURIComponent(env.ALCHEMY_API_KEY),{...options,redirect:'error'});}catch{throw Error('Upstream unavailable');}
+  }});
+  return json(result);
+ }catch{return json({error:'Scan unavailable'},502);}
+}
+export default {fetch:handle};
