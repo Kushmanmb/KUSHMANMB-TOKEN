@@ -4,17 +4,29 @@ const eq=(a,b)=>typeof a==='string'&&a.toLowerCase()===b.toLowerCase();
 const quantity=n=>'0x'+n.toString(16);
 const addressWord=a=>a.slice(2).toLowerCase().padStart(64,'0');
 const isQuantity=x=>typeof x==='string'&&/^0x(?:0|[1-9a-f][0-9a-f]*)$/i.test(x);
-export async function scanRewards({start,end,fetcher=fetch,onProgress=()=>{}}){
+export async function scanRewards({start,end,fetcher=fetch,onProgress=()=>{},sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms))}){
  const from=BigInt(start),to=BigInt(end);
  if(from<0n||to<from||to-from>=10000n)throw Error('Choose an inclusive range of at most 10,000 blocks');
  let id=0;
  async function rpc(method,params=[]){
-  const requestId=++id;
-  const res=await fetcher('https://mainnet.base.org',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({jsonrpc:'2.0',id:requestId,method,params}),signal:AbortSignal.timeout(12000)});
-  if(!res.ok)throw Error('RPC unavailable');
-  const r=await res.json();
-  if(r.id!==requestId||r.error||r.result==null)throw Error('RPC error');
-  return r.result;
+  for(let attempt=0;attempt<3;attempt++){
+   const requestId=++id;
+   const res=await fetcher('https://mainnet.base.org',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({jsonrpc:'2.0',id:requestId,method,params}),signal:AbortSignal.timeout(12000)});
+   if(res.status===429){
+    const retry=res.headers?.get('Retry-After');
+    const seconds=retry==null?NaN:Number(retry);
+    const delay=retry==null?1000*2**attempt:Number.isFinite(seconds)?Math.max(0,seconds*1000):Math.max(0,Date.parse(retry)-Date.now());
+    if(attempt===2||!Number.isFinite(delay)||delay>10000)throw Error(method+' rate limited (HTTP 429); retry later or use a supported RPC provider');
+    await sleep(Math.max(1000*2**attempt,delay));continue;
+   }
+   if(!res.ok)throw Error(method+' HTTP '+(res.status??'failure'));
+   const r=await res.json();
+   if(r.id!==requestId)throw Error(method+' invalid RPC response');
+   if(r.error?.code===-32011)throw Error(method+' request limit reached (RPC -32011); retry later');
+   if(r.error||r.result==null)throw Error(method+' RPC error');
+   return r.result;
+  }
+  throw Error(method+' retry limit reached');
  }
  if(BigInt(await rpc('eth_chainId'))!==8453n)throw Error('Wrong chain');
  const final=await rpc('eth_getBlockByNumber',['finalized',false]);
