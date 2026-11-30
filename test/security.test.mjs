@@ -1,0 +1,14 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {TOKEN,USDC,HOOK,MANAGER,decodeAddress,decodePoolKey,matchesRecordedPool,readIdentity,readState} from '../docs/chain.mjs';
+const word=x=>BigInt(x).toString(16).padStart(64,'0');
+const addr=x=>x.slice(2).toLowerCase().padStart(64,'0');
+const key='0x'+[addr(USDC),addr(TOKEN),word(10000),word(200),addr(HOOK)].join('');
+test('recorded pool key matches exact currencies, fees and manager',()=>assert.equal(matchesRecordedPool(decodePoolKey(key),MANAGER.toLowerCase()),true));
+test('different manager fails pool identity check',()=>assert.equal(matchesRecordedPool(decodePoolKey(key),TOKEN.toLowerCase()),false));
+test('changed fee fails pool identity check',()=>assert.equal(matchesRecordedPool({...decodePoolKey(key),fee:3000},MANAGER.toLowerCase()),false));
+test('malformed address padding is rejected',()=>assert.throws(()=>decodeAddress('0x'+'f'.repeat(64))));
+test('truncated pool ABI is rejected',()=>assert.throws(()=>decodePoolKey('0x00')));
+test('metadata uses contractURI selector and unsupported calls remain unavailable',async()=>{const calls=[];const state=await readIdentity(async(data,to)=>{calls.push(data);if(data==='0x683e76e0')return key;if(data==='0xdc4c90d3')return '0x'+addr(MANAGER);if(data==='0x313ce567'&&to===USDC)return '0x'+word(6);throw Error('Unavailable');});assert.ok(calls.includes('0xe8a3d485'));assert.equal(state.poolMatch,true);assert.equal(state.payout,null);assert.equal(state.owner,null);});
+test('missing pool key blocks live price',async()=>{const state=await readIdentity(async()=>{throw Error('Unavailable');});assert.equal(state.poolMatch,null);});
+test('empty contract bytecode rejected before token calls',async()=>{const fetcher=async(_,options)=>{const q=JSON.parse(options.body);const result=({eth_chainId:'0x2105',eth_blockNumber:'0x123',eth_getCode:'0x'})[q.method];return {ok:true,json:async()=>({id:q.id,result})};};await assert.rejects(readState(fetcher),/code unavailable/);});
