@@ -31,7 +31,7 @@ export async function handle(request,env,upstream=(...args)=>globalThis.fetch(..
  if(!await authorized(request,env.SCAN_OPERATOR_TOKEN))return json({error:'Unauthorized'},401);
  const start=url.searchParams.get('start'),end=url.searchParams.get('end');
  if([...url.searchParams.keys()].length!==2||!validBlock(start)||!validBlock(end)||BigInt(end)<BigInt(start)||BigInt(end)-BigInt(start)>=10n)return json({error:'Choose 1 to 10 inclusive blocks'},400);
- let stage='rate-limit',upstreamStatus=null,transport=null;
+ let stage='rate-limit',upstreamStatus=null,transport=null,redirectTarget=null;
  try{
   const limit=await env.SCAN_LIMITER.limit({key:'operator-scan'});
   if(!limit.success)return json({error:'Scan rate limit reached'},429,{'Retry-After':'60'});
@@ -40,11 +40,23 @@ export async function handle(request,env,upstream=(...args)=>globalThis.fetch(..
   const result=await scanRewards({start,end,batchSize:10,fetcher:async(_,options)=>{
    if(++calls>12)throw Error('Upstream request budget reached');
    const method=JSON.parse(options.body).method;
-   stage=method;upstreamStatus=null;transport=null;
-   try{const response=await upstream('https://base-mainnet.g.alchemy.com/v2/'+encodeURIComponent(env.ALCHEMY_API_KEY),{...options,redirect:'error'});upstreamStatus=response.status??null;return response;}catch(error){transport=transportFailure(error);throw Error('Upstream unavailable');}
+   stage=method;upstreamStatus=null;transport=null;redirectTarget=null;
+   try{
+    const endpoint='https://base-mainnet.g.alchemy.com/v2/'+encodeURIComponent(env.ALCHEMY_API_KEY);
+    const response=await upstream(endpoint,{...options,redirect:'manual'});
+    upstreamStatus=response.status??null;
+    if(upstreamStatus>=300&&upstreamStatus<400){
+     transport='redirect';
+     const location=response.headers?.get('Location');
+     redirectTarget='missing-or-invalid';
+     if(location){try{redirectTarget=new URL(location,endpoint).origin===new URL(endpoint).origin?'same-origin':'different-origin';}catch{}}
+     throw Error('Upstream redirect blocked');
+    }
+    return response;
+   }catch(error){transport??=transportFailure(error);throw Error('Upstream unavailable');}
   }});
-  if(!result.complete)return json({...result,error:'Scan incomplete; see diagnostic stage',stage,upstreamStatus,...(transport?{transport}:{})});
+  if(!result.complete)return json({...result,error:'Scan incomplete; see diagnostic stage',stage,upstreamStatus,...(transport?{transport}:{}),...(redirectTarget?{redirectTarget}:{})});
   return json(result);
- }catch{return json({error:'Scan unavailable',stage,upstreamStatus,...(transport?{transport}:{})},502);}
+ }catch{return json({error:'Scan unavailable',stage,upstreamStatus,...(transport?{transport}:{}),...(redirectTarget?{redirectTarget}:{})},502);}
 }
 export default {fetch(request,env){return handle(request,env);}};
