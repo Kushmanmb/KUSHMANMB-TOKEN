@@ -20,7 +20,7 @@ export function reconcile(receipt){
   const overlap=[3,4,5,6].some(i=>eq(addr(w(i)),recipient));
   const matches=preceding.filter(t=>eq(t.address,USDC)&&t.topics?.length===3&&eq(t.topics[0],TRANSFER)&&eq(addr(t.topics[1]),HOOK)&&eq(addr(t.topics[2]),recipient)&&hex(t.data,64)&&BigInt(t.data)===amount);
   if(overlap||BigInt(w(8))!==0n||matches.length!==1)continue;
-  rows.push({id:'8453:'+receipt.transactionHash.toLowerCase()+':'+index,transaction:receipt.transactionHash.toLowerCase(),logIndex:index,transferIndex:BigInt(matches[0].logIndex).toString(),recipient,raw:amount.toString(),usdc:decimal(amount,6)});
+  rows.push({id:'8453:'+receipt.transactionHash.toLowerCase()+':'+index,transaction:receipt.transactionHash.toLowerCase(),logIndex:index,transferIndex:BigInt(matches[0].logIndex).toString(),recipient,block:/^0x[0-9a-f]+$/i.test(receipt.blockNumber)?BigInt(receipt.blockNumber).toString():null,raw:amount.toString(),usdc:decimal(amount,6)});
  }else window.push(l);
  }return rows;
 }
