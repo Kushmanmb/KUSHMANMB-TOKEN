@@ -1,6 +1,17 @@
 import {scanRewards} from '../docs/scanner.mjs';
 const json=(data,status=200,extra={})=>new Response(JSON.stringify(data),{status,headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff',...extra}});
 const validBlock=x=>typeof x==='string'&&/^(0|[1-9][0-9]{0,15})$/.test(x);
+function transportFailure(error){
+ const message=String(error?.message??'');
+ if(error?.name==='TimeoutError'||error?.name==='AbortError'||/timed?\s*out|timeout/i.test(message))return 'timeout';
+ if(/certificate|\bTLS\b|\bSSL\b/i.test(message))return 'tls';
+ if(/DNS|ENOTFOUND|EAI_AGAIN|resolve host/i.test(message))return 'dns';
+ if(/illegal invocation/i.test(message))return 'runtime-binding';
+ if(/internal error/i.test(message))return 'runtime-internal';
+ if(/ECONN|connection|socket/i.test(message))return 'connection';
+ if(/redirect/i.test(message))return 'redirect';
+ return 'unknown-transport';
+}
 async function authorized(request,secret){
  const value=request.headers.get('Authorization')??'';
  if(typeof secret!=='string'||secret.length<32||secret.length>256||value.length>263||!value.startsWith('Bearer '))return false;
@@ -20,7 +31,7 @@ export async function handle(request,env,upstream=(...args)=>globalThis.fetch(..
  if(!await authorized(request,env.SCAN_OPERATOR_TOKEN))return json({error:'Unauthorized'},401);
  const start=url.searchParams.get('start'),end=url.searchParams.get('end');
  if([...url.searchParams.keys()].length!==2||!validBlock(start)||!validBlock(end)||BigInt(end)<BigInt(start)||BigInt(end)-BigInt(start)>=10n)return json({error:'Choose 1 to 10 inclusive blocks'},400);
- let stage='rate-limit',upstreamStatus=null;
+ let stage='rate-limit',upstreamStatus=null,transport=null;
  try{
   const limit=await env.SCAN_LIMITER.limit({key:'operator-scan'});
   if(!limit.success)return json({error:'Scan rate limit reached'},429,{'Retry-After':'60'});
@@ -29,11 +40,11 @@ export async function handle(request,env,upstream=(...args)=>globalThis.fetch(..
   const result=await scanRewards({start,end,batchSize:10,fetcher:async(_,options)=>{
    if(++calls>12)throw Error('Upstream request budget reached');
    const method=JSON.parse(options.body).method;
-   stage=method;upstreamStatus=null;
-   try{const response=await upstream('https://base-mainnet.g.alchemy.com/v2/'+encodeURIComponent(env.ALCHEMY_API_KEY),{...options,redirect:'error'});upstreamStatus=response.status??null;return response;}catch{throw Error('Upstream unavailable');}
+   stage=method;upstreamStatus=null;transport=null;
+   try{const response=await upstream('https://base-mainnet.g.alchemy.com/v2/'+encodeURIComponent(env.ALCHEMY_API_KEY),{...options,redirect:'error'});upstreamStatus=response.status??null;return response;}catch(error){transport=transportFailure(error);throw Error('Upstream unavailable');}
   }});
-  if(!result.complete)return json({...result,error:'Scan incomplete; see diagnostic stage',stage,upstreamStatus});
+  if(!result.complete)return json({...result,error:'Scan incomplete; see diagnostic stage',stage,upstreamStatus,...(transport?{transport}:{})});
   return json(result);
- }catch{return json({error:'Scan unavailable',stage,upstreamStatus},502);}
+ }catch{return json({error:'Scan unavailable',stage,upstreamStatus,...(transport?{transport}:{})},502);}
 }
 export default {fetch(request,env){return handle(request,env);}};
