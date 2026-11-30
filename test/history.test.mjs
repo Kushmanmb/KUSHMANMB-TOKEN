@@ -1,0 +1,14 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {empty,mergeHistory,mergeRanges,total,load,save,nextGap,cumulative} from '../docs/history.mjs';
+const tx='0x'+'ab'.repeat(32),recipient='0x'+'12'.repeat(20);
+const row=(i,raw,block=null)=>({id:'8453:'+tx+':'+i,transaction:tx,recipient,raw:String(raw),logIndex:String(i),transferIndex:String(i-1),block});
+test('cache deduplicates payments and preserves exact totals',()=>{const r=row(2,1,'100');const h=mergeHistory(mergeHistory(empty(),[r]),[r]);assert.equal(h.rows.length,1);assert.equal(total(h),'0.000001');});
+test('coverage merges adjacent and overlapping intervals',()=>assert.deepEqual(mergeRanges([{start:'3',end:'8'},{start:'1',end:'2'},{start:'7',end:'10'}]),[{start:'1',end:'10'}]));
+test('conflicting cached amounts are rejected',()=>assert.throws(()=>mergeHistory(mergeHistory(empty(),[row(2,1)]),[row(2,2)]),/Conflicting/));
+test('corrupted cache falls back safely',()=>{const result=load({getItem:()=>'{'});assert.equal(result.history.rows.length,0);assert.ok(result.warning);});
+test('cache storage round trip',()=>{let raw;const storage={setItem:(_,v)=>raw=v,getItem:()=>raw};const h=mergeHistory(empty(),[row(2,7,'100')],{start:'90',end:'110'});save(storage,h);assert.deepEqual(load(storage).history,h);});
+test('next gap skips completed intervals',()=>{let h=mergeHistory(empty(),[],{start:'10',end:'20'});h=mergeHistory(h,[],{start:'25',end:'30'});assert.deepEqual(nextGap(h,'10','40'),{start:'21',end:'24'});assert.equal(nextGap(h,'10','20'),null);});
+test('next gap caps scan to 10000 blocks',()=>assert.deepEqual(nextGap(empty(),'0','20000'),{start:'0',end:'9999'}));
+test('chart groups and orders blocks without inventing missing provenance',()=>{const h=mergeHistory(empty(),[row(2,5,'200'),row(4,2,'100'),row(6,3,'100'),row(8,9)]);assert.deepEqual(cumulative(h),{points:[{block:'100',raw:'5',usdc:'0.000005'},{block:'200',raw:'10',usdc:'0.000010'}],undated:'0.000009'});});
+test('legacy cached reward gains block provenance on re-verification',()=>{const h=mergeHistory(mergeHistory(empty(),[row(2,1)]),[row(2,1,'100')]);assert.equal(h.rows.length,1);assert.equal(h.rows[0].block,'100');});
