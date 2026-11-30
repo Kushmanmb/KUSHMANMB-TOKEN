@@ -4,7 +4,9 @@ const eq=(a,b)=>typeof a==='string'&&a.toLowerCase()===b.toLowerCase();
 const quantity=n=>'0x'+n.toString(16);
 const addressWord=a=>a.slice(2).toLowerCase().padStart(64,'0');
 const isQuantity=x=>typeof x==='string'&&/^0x(?:0|[1-9a-f][0-9a-f]*)$/i.test(x);
-export async function scanRewards({start,end,fetcher=fetch,onProgress=()=>{},sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms))}){
+export async function scanRewards({start,end,fetcher=fetch,batchSize=500,onProgress=()=>{},sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms))}){
+ if(!Number.isInteger(batchSize)||batchSize<1||batchSize>500)throw Error('Batch size must be an integer from 1 to 500');
+ const span=BigInt(batchSize)-1n;
  const from=BigInt(start),to=BigInt(end);
  if(from<0n||to<from||to-from>=10000n)throw Error('Choose an inclusive range of at most 10,000 blocks');
  let id=0;
@@ -33,7 +35,7 @@ export async function scanRewards({start,end,fetcher=fetch,onProgress=()=>{},sle
  if(!isQuantity(final?.number)||to>BigInt(final.number))throw Error('Range must end at or before finalized block');
  const rows=new Map(),unmatched=new Set();let covered=from-1n,error=null;
  for(let cursor=from;cursor<=to;){
-  const stop=cursor+499n<to?cursor+499n:to;
+  const stop=cursor+span<to?cursor+span:to;
   try{
    const logs=await rpc('eth_getLogs',[{address:HOOK,topics:[REWARD],fromBlock:quantity(cursor),toBlock:quantity(stop)}]);
    if(!Array.isArray(logs)||logs.length>=1000)throw Error('Log result too large or invalid');
