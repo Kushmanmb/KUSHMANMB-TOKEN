@@ -1,0 +1,13 @@
+export const TOKEN='0xE0fe07F1DB692f4ae87FfD7D35447C03d28aeD4E';
+export const OWNER='0x1Ff3D91737E5b0d8aaA0A5F652F86e9C36675ceC';
+export const USDC='0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913';
+export const HOOK='0xC8d077444625eB300A427a6dfB2b1DBf9b159040';
+export const POOL='0x0e6a14b4663204201a35cd542c5064017344419d21c13c3b375c9eb04b32fb20';
+export const STATE='0xa3c0c9b65bad0b08107aa264b0f3db444b867a71';
+export const TX='0xd15c8baa9a463840d00a95792b03e504ba58ee0d549be583b8faa926a28ee5b6';
+export function decimal(n,d){const s=BigInt(n).toString().padStart(d+1,'0');return d?s.slice(0,-d)+'.'+s.slice(-d):s;}
+export function price(sqrt){const s=BigInt(sqrt);if(s<=0n)throw Error('Invalid pool price');return decimal((2n**192n*10n**30n)/(s*s),18);}
+export const snapshot={sqrt:'363867432270188741732657866382969977632',liquidity:'1045534025557701',balance:'9945713462923045698726006',reward:'1'};
+export function decodeString(hex){if(!/^0x[0-9a-f]+$/i.test(hex)||hex.length<130)throw Error('Invalid ABI string');const offset=Number(BigInt('0x'+hex.slice(2,66)))*2+2;if(!Number.isSafeInteger(offset)||offset<66||offset+64>hex.length)throw Error('Invalid offset');const length=Number(BigInt('0x'+hex.slice(offset,offset+64)));if(!Number.isSafeInteger(length)||length>256||offset+64+2*length>hex.length)throw Error('Invalid length');return new TextDecoder('utf-8',{fatal:true}).decode(Uint8Array.from(hex.slice(offset+64,offset+64+2*length).match(/../g)||[],x=>parseInt(x,16)));}
+export async function readState(fetcher=fetch){let id=0;async function rpc(method,params=[]){const requestId=++id;const response=await fetcher('https://mainnet.base.org',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({jsonrpc:'2.0',id:requestId,method,params}),signal:AbortSignal.timeout(12000)});if(!response.ok)throw Error('RPC unavailable');const data=await response.json();if(data.error||data.id!==requestId||typeof data.result!=='string')throw Error('Invalid RPC response');return data.result;}
+if(BigInt(await rpc('eth_chainId'))!==8453n)throw Error('Wrong chain');const block=await rpc('eth_blockNumber');const call=(data)=>rpc('eth_call',[{to:TOKEN,data},block]);const [name,symbol,decimals,supply,balance]=await Promise.all([call('0x06fdde03'),call('0x95d89b41'),call('0x313ce567'),call('0x18160ddd'),call('0x70a08231'+OWNER.slice(2).padStart(64,'0'))]);if(BigInt(decimals)!==18n)throw Error('Unexpected decimals');return {block:BigInt(block).toString(),name:decodeString(name),symbol:decodeString(symbol),supply:decimal(BigInt(supply),18),balance:decimal(BigInt(balance),18)};}
