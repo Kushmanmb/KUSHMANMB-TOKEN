@@ -1,0 +1,14 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {handle} from '../worker/index.mjs';
+const token='test-operator-secret-not-for-production-123456789';
+const env={ALCHEMY_API_KEY:'test-key',SCAN_OPERATOR_TOKEN:token,SCAN_LIMITER:{limit:async()=>({success:true})}};
+const request=(query='start=40990542&end=40990542',opts={})=>new Request('https://example.test/api/scan?'+query,{method:'POST',headers:{Authorization:'Bearer '+token},...opts});
+const never=()=>{throw Error('Unexpected upstream request');};
+test('worker rejects unauthenticated scans',async()=>assert.equal((await handle(request(undefined,{headers:{}}),env,never)).status,401));
+test('worker fails closed without configured secrets',async()=>assert.equal((await handle(request(),{},never)).status,503));
+test('worker rejects cross-origin scans',async()=>assert.equal((await handle(request(undefined,{headers:{Authorization:'Bearer '+token,Origin:'https://other.test'}}),env,never)).status,403));
+test('worker rejects more than ten blocks',async()=>assert.equal((await handle(request('start=1&end=11'),env,never)).status,400));
+test('worker rejects arbitrary RPC parameters',async()=>assert.equal((await handle(request('start=1&end=2&method=eth_sendRawTransaction'),env,never)).status,400));
+test('worker denies excess scan requests before upstream',async()=>assert.equal((await handle(request(),{...env,SCAN_LIMITER:{limit:async()=>({success:false})}},never)).status,429));
+test('worker returns scoped scan without exposing the upstream credential',async()=>{const methods=[];const response=await handle(request(),env,async(url,options)=>{assert.equal(url,'https://base-mainnet.g.alchemy.com/v2/test-key');assert.equal(options.redirect,'error');const q=JSON.parse(options.body);methods.push(q.method);const result=q.method==='eth_chainId'?'0x2105':q.method==='eth_getBlockByNumber'?{number:'0x4000000'}:[];return {ok:true,json:async()=>({id:q.id,result})};});assert.equal(response.status,200);assert.equal(response.headers.get('Cache-Control'),'no-store');const body=await response.text();assert.ok(!body.includes('test-key'));assert.equal(JSON.parse(body).complete,true);assert.deepEqual(methods,['eth_chainId','eth_getBlockByNumber','eth_getLogs']);});
