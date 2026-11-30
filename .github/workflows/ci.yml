@@ -1,0 +1,20 @@
+name: CI
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --check docs/chain.mjs
+      - run: node --check docs/app.mjs
+      - run: node --check docs/rewards.mjs
+      - run: node --check docs/scanner.mjs
+      - run: node --check docs/history.mjs
+      - run: node --check docs/operator-scan.mjs
+      - run: node --check worker/index.mjs
+      - run: node --test test/*.test.mjs
