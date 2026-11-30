@@ -15,4 +15,6 @@ jobs:
       - run: node --check docs/rewards.mjs
       - run: node --check docs/scanner.mjs
       - run: node --check docs/history.mjs
+      - run: node --check docs/operator-scan.mjs
+      - run: node --check worker/index.mjs
       - run: node --test test/*.test.mjs
