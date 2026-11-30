@@ -1,7 +1,7 @@
 import {TOKEN,USDC,HOOK,TX,decimal} from './chain.mjs';
 export const REWARD='0x35b5031218696db1dfd903223a47f38e66a1998e14a942a5d60fddaa49a685fc';
 export const TRANSFER='0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef';
-const eq=(a,b)=>typeof a==='string'&&a.toLowerCase()===b.toLowerCase();
+const eq=(a,b)=>typeof a==='string'&&typeof b==='string'&&a.toLowerCase()===b.toLowerCase();
 const hex=(v,n)=>typeof v==='string'&&new RegExp('^0x[0-9a-f]{'+n+'}$','i').test(v);
 const addr=w=>hex(w,64)&&/^0x0{24}/i.test(w)?'0x'+w.slice(-40):null;
 export function reconcile(receipt){
