@@ -24,14 +24,14 @@ export async function scanRewards({start,end,fetcher=fetch,onProgress=()=>{}}){
   const stop=cursor+499n<to?cursor+499n:to;
   try{
    const logs=await rpc('eth_getLogs',[{address:HOOK,topics:[REWARD],fromBlock:quantity(cursor),toBlock:quantity(stop)}]);
-   if(!Array.isArray(logs)||logs.length>1000)throw Error('Log result too large or invalid');
+   if(!Array.isArray(logs)||logs.length>=1000)throw Error('Log result too large or invalid');
    const candidates=new Map();
    for(const l of logs){
-    if(!l||l.removed||!eq(l.address,HOOK)||!eq(l.topics?.[0],REWARD)||!isQuantity(l.blockNumber)||BigInt(l.blockNumber)<cursor||BigInt(l.blockNumber)>stop||!isQuantity(l.logIndex)||!/^0x[0-9a-f]{64}$/i.test(l.transactionHash)||!/^0x[0-9a-f]{1088}$/i.test(l.data))throw Error('Malformed reward log');
+    if(!l||l.removed||!eq(l.address,HOOK)||!eq(l.topics?.[0],REWARD)||!isQuantity(l.blockNumber)||BigInt(l.blockNumber)<cursor||BigInt(l.blockNumber)>stop||!isQuantity(l.logIndex)||!/^0x[0-9a-f]{64}$/i.test(l.blockHash)||l.topics.length!==1||!/^0x[0-9a-f]{64}$/i.test(l.transactionHash)||!/^0x[0-9a-f]{1088}$/i.test(l.data))throw Error('Malformed reward log');
     if(l.data.slice(2,66).toLowerCase()!==addressWord(TOKEN))continue;
     if(l.data.slice(66,130).toLowerCase()!==addressWord(USDC)||BigInt('0x'+l.data.slice(450,514))===0n)continue;
     const key=l.transactionHash.toLowerCase()+':'+BigInt(l.logIndex);
-    candidates.set(key,l);
+    const previous=candidates.get(key);if(previous&&(!eq(previous.data,l.data)||!eq(previous.blockHash,l.blockHash)))throw Error('Conflicting event');candidates.set(key,l);
    }
    const groups=new Map();for(const l of candidates.values()){const hash=l.transactionHash.toLowerCase();if(!groups.has(hash))groups.set(hash,[]);groups.get(hash).push(l);}
    if(groups.size>50)throw Error('Too many receipts; reduce block range');
@@ -39,7 +39,7 @@ export async function scanRewards({start,end,fetcher=fetch,onProgress=()=>{}}){
    for(const [hash,events] of groups){
     const receipt=await rpc('eth_getTransactionReceipt',[hash]);
     if(!eq(receipt.transactionHash,hash)||events.some(l=>!eq(receipt.blockHash,l.blockHash)||BigInt(receipt.blockNumber)!==BigInt(l.blockNumber)))throw Error('Receipt block mismatch');
-    const matched=reconcile(receipt);
+    if(!Array.isArray(receipt.logs)||events.some(l=>!receipt.logs.some(t=>eq(t.address,l.address)&&eq(t.transactionHash,l.transactionHash)&&eq(t.blockHash,l.blockHash)&&t.logIndex===l.logIndex&&eq(t.data,l.data)&&t.topics?.length===1&&eq(t.topics[0],REWARD))))throw Error('Receipt event mismatch');const matched=reconcile(receipt);
     for(const l of events){const key='8453:'+hash+':'+BigInt(l.logIndex);const row=matched.find(r=>r.id===key);if(row)pageRows.set(key,row);else pageUnmatched.add(key);}
    }
    for(const [key,row] of pageRows)rows.set(key,row);
