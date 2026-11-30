@@ -12,4 +12,6 @@ jobs:
           node-version: '22'
       - run: node --check docs/chain.mjs
       - run: node --check docs/app.mjs
+      - run: node --check docs/rewards.mjs
+      - run: node --check docs/scanner.mjs
       - run: node --test test/*.test.mjs
